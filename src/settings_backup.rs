@@ -224,6 +224,13 @@ impl SettingsWindow {
         self.dialog_closed();
         self.owner
             .update(cx, |n, cx| n.import_backup(&import.backup, cx));
+        // The fields fill from the settings only for another signature or account: the
+        // restored ones, under the same ids, would show the old text and be saved over.
+        self.sig_loaded = None;
+        self.sig_source = None;
+        self.sig_name_for = None;
+        self.own_name_for = None;
+        self.nickname_for = None;
         let mut note = match import.plan.missing.as_slice() {
             [] => t!("settings-backup-imported", name = &import.name),
             [one] => t!(
