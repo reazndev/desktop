@@ -135,6 +135,8 @@ pub struct HtmlView {
     /// Whether its column has put it in place (`place`). Until then it sits where wry
     /// made it, at the window's top-left corner, so it is not put on screen.
     placed: Cell<bool>,
+    /// Whether the view window was last put on screen (`shown` and `placed`).
+    mapped: Cell<Option<bool>>,
     /// The hole cut in it, and how far from the window's left edge the app draws over it
     /// (window points), with where it was last placed (full, clip), to place it again when
     /// either changes.
@@ -246,6 +248,7 @@ impl HtmlView {
             darkened: Cell::new(false),
             shown: Cell::new(false),
             placed: Cell::new(false),
+            mapped: Cell::new(None),
             hole: Cell::new(None),
             left: Cell::new(0.),
             last: Cell::new(None),
@@ -470,6 +473,11 @@ impl HtmlView {
         }
         self.shown.set(visible);
         let show = visible && self.placed.get();
+        // Asked on every frame (`mail_views::sync`): the window is mapped and laid out again
+        // only when that changes.
+        if self.mapped.replace(Some(show)) == Some(show) {
+            return;
+        }
         let _ = self.view.set_visible(show);
         // Shown, GTK lays it out again: at the size it was given.
         if let Some(((left, top, right, bottom), _, _)) = self.applied.get().filter(|_| show) {
