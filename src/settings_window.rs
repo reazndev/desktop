@@ -1169,6 +1169,10 @@ impl Render for SettingsWindow {
                     this.blocked = None;
                     this.forget_usage();
                     cx.notify();
+                } else {
+                    // A key being typed lets go of every window's keys (`start_record`),
+                    // and this window keeps its focus while another is used: they come back.
+                    this.end_record(cx);
                 }
             }));
         }
