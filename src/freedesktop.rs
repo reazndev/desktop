@@ -446,9 +446,12 @@ pub mod notifications {
                 let Some(bus) = session() else {
                     return;
                 };
+                // From the notification server only: any program on the session bus could
+                // send these, and an action such as Trash acts on mail.
                 let Ok(rule) = zbus::MatchRule::builder()
                     .msg_type(zbus::message::Type::Signal)
-                    .interface(NOTIFICATIONS)
+                    .sender(NOTIFICATIONS)
+                    .and_then(|b| b.interface(NOTIFICATIONS))
                     .and_then(|b| b.path(PATH))
                     .map(|b| b.build())
                 else {
