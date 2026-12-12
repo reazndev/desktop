@@ -60,7 +60,13 @@ impl Line {
 /// Where the history at the end of `lines` starts, if there is one and something was
 /// written above it.
 fn history(lines: &[Line]) -> Option<usize> {
-    let next = |i: usize| (i + 1..lines.len()).find(|&j| !lines[j].blank());
+    // From each line on, the first that isn't blank: worked out once, as looking ahead from
+    // every line froze the app on a mail of many empty lines.
+    let mut first_from = vec![None; lines.len() + 1];
+    for (i, line) in lines.iter().enumerate().rev() {
+        first_from[i] = if line.blank() { first_from[i + 1] } else { Some(i) };
+    }
+    let next = |i: usize| first_from.get(i + 1).copied().flatten();
     // An attribution, alone or with the line before it (plain text wraps a long one).
     let attribution = |i: usize| {
         if !next(i).is_some_and(|j| lines[j].quoted()) {
@@ -442,6 +448,21 @@ mod tests {
         let document = Html::parse_document(&html);
         let text = document.root_element().text().collect::<Vec<_>>().join(" ");
         text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn a_mail_of_empty_lines_is_read_at_once() {
+        let line = |text: &str| Line {
+            text: text.into(),
+            ..Line::default()
+        };
+        let lines: Vec<Line> = std::iter::once(line("a"))
+            .chain((0..200_000).map(|_| line("")))
+            .chain(std::iter::once(line("b")))
+            .collect();
+        let started = std::time::Instant::now();
+        assert_eq!(history(&lines), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
     }
 
     #[test]
