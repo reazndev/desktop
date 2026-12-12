@@ -268,6 +268,9 @@ mod platform {
         /// Where it was last put, in X11 pixels: left, top, width, height.
         #[cfg(target_os = "linux")]
         placed: std::cell::Cell<Option<(i32, i32, i32, i32)>>,
+        /// Whether it was last shown or hidden.
+        #[cfg(target_os = "linux")]
+        shown: std::cell::Cell<Option<bool>>,
     }
 
     impl Drop for EditorView {
@@ -395,6 +398,8 @@ mod platform {
                 size: std::cell::Cell::new((1, 1)),
                 #[cfg(target_os = "linux")]
                 placed: std::cell::Cell::new(None),
+                #[cfg(target_os = "linux")]
+                shown: std::cell::Cell::new(None),
             })
         }
 
@@ -515,6 +520,13 @@ mod platform {
         }
 
         pub fn set_visible(&self, visible: bool) {
+            // The composer shows it on every frame: shown again each time, the page repainted
+            // with its body see-through (`repaint`), which WebKitGTK drew black for as long
+            // as the app kept drawing.
+            #[cfg(target_os = "linux")]
+            if self.shown.replace(Some(visible)) == Some(visible) {
+                return;
+            }
             let _wake = Waker;
             let _ = self.view.set_visible(visible);
             #[cfg(target_os = "linux")]
