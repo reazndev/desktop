@@ -458,7 +458,12 @@ impl Nimbra {
                 .await;
             this.update(cx, |this, cx| {
                 for (id, token) in found {
-                    if id != this.account_id && this.settings.accounts.iter().any(|a| a.id == id) {
+                    // As above: a connection made meanwhile (the account shown, then left)
+                    // is kept, not replaced and its store opened again.
+                    if id != this.account_id
+                        && !this.others.contains_key(&id)
+                        && this.settings.accounts.iter().any(|a| a.id == id)
+                    {
                         let client = gmail::Client::new(config.clone(), token, id.clone());
                         let email = this.email_of(&id).unwrap_or_default();
                         this.others
