@@ -570,18 +570,7 @@ impl TextInput {
     }
 
     fn offset_from_utf16(&self, offset: usize) -> usize {
-        let mut utf8_offset = 0;
-        let mut utf16_count = 0;
-
-        for ch in self.content.chars() {
-            if utf16_count >= offset {
-                break;
-            }
-            utf16_count += ch.len_utf16();
-            utf8_offset += ch.len_utf8();
-        }
-
-        utf8_offset
+        utf8_offset(&self.content, offset)
     }
 
     fn offset_to_utf16(&self, offset: usize) -> usize {
@@ -707,10 +696,13 @@ impl EntityInputHandler for TextInput {
         } else {
             self.marked_range = None;
         }
+        // The input method counts the selection within the text it is composing.
         self.selected_range = new_selected_range_utf16
             .as_ref()
-            .map(|range_utf16| self.range_from_utf16(range_utf16))
-            .map(|new_range| new_range.start + range.start..new_range.end + range.end)
+            .map(|sel| {
+                range.start + utf8_offset(new_text, sel.start)
+                    ..range.start + utf8_offset(new_text, sel.end)
+            })
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
 
         self.hold_cursor(cx);
@@ -750,10 +742,25 @@ impl EntityInputHandler for TextInput {
         let line_point = self.last_bounds?.localize(&point)?;
         let last_layout = self.last_layout.as_ref()?;
 
-        assert_eq!(last_layout.text, self.shown());
+        // Laid out before a change, or the placeholder: nothing of the text there.
+        if last_layout.text != self.shown() {
+            return None;
+        }
         let utf8_index = self.text_offset(last_layout.index_for_x(line_point.x + self.scroll_x)?);
         Some(self.offset_to_utf16(utf8_index))
     }
+}
+
+/// The UTF-8 offset in `text` of `utf16` UTF-16 code units, held to `text`'s end.
+fn utf8_offset(text: &str, utf16: usize) -> usize {
+    let mut counted = 0;
+    text.char_indices()
+        .find(|(_, ch)| {
+            let past = counted >= utf16;
+            counted += ch.len_utf16();
+            past
+        })
+        .map_or(text.len(), |(at, _)| at)
 }
 
 struct TextElement {
@@ -1317,6 +1324,20 @@ mod tests {
             at = next;
         }
         (right, left)
+    }
+
+    #[test]
+    fn utf16_offsets_land_on_characters() {
+        assert_eq!(utf8_offset("ni", 2), 2);
+        // か is one UTF-16 unit and three bytes.
+        assert_eq!(utf8_offset("か", 1), 3);
+        assert_eq!(utf8_offset("aか", 1), 1);
+        // An emoji is two units: a count inside it goes to its end.
+        assert_eq!(utf8_offset("😀b", 1), 4);
+        assert_eq!(utf8_offset("😀b", 2), 4);
+        // Past the end: the end.
+        assert_eq!(utf8_offset("ab", 9), 2);
+        assert_eq!(utf8_offset("", 0), 0);
     }
 
     #[test]
