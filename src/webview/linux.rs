@@ -632,8 +632,8 @@ mod shape {
                 // knows them.
                 static VERSIONED: std::sync::Once = std::sync::Once::new();
                 VERSIONED.call_once(|| {
-                    let (mut major, minor) = (5, 0);
-                    (fixes.XFixesQueryVersion)(display, &mut major, &minor);
+                    let (mut major, mut minor) = (5, 0);
+                    (fixes.XFixesQueryVersion)(display, &mut major, &mut minor);
                 });
                 let region =
                     (fixes.XFixesCreateRegion)(display, rects.as_mut_ptr(), rects.len() as i32);
