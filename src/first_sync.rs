@@ -235,16 +235,15 @@ impl Nimbra {
     /// All inboxes with some account's inbox not in it yet: still coming (just opened), or
     /// it did not load.
     fn inboxes_unlisted(&self) -> bool {
-        self.mailbox == View::ALL_INBOXES && !self.all_inboxes_whole
+        // Reached, not whole: an inbox with a second page is listed all the same.
+        self.mailbox == View::ALL_INBOXES && !self.all_inboxes_reached
     }
 
     /// While `holding_unlisted`, asks again in a while: what failed is let go, so the list
     /// asks for its next page by itself. Once per wait.
     pub(super) fn tend_unlisted(&mut self, cx: &mut Context<Self>) {
         if !self.holding_unlisted() {
-            if !self.more_failed.contains(&self.mailbox)
-                && !(self.mailbox == View::ALL_INBOXES && !self.all_inboxes_whole)
-            {
+            if !self.more_failed.contains(&self.mailbox) && !self.inboxes_unlisted() {
                 self.unlisted_tries = 0;
             }
             return;
