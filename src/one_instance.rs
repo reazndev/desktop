@@ -69,12 +69,16 @@ mod platform {
     const MOST_LINKS: usize = 16;
 
     pub fn claim() -> bool {
-        let links = links_in(std::env::args().skip(1));
+        // `args` would end the app on one that isn't UTF-8, which Linux allows.
+        let links = links_in(std::env::args_os().skip(1).filter_map(|a| a.into_string().ok()));
         let Some(socket) = socket() else {
             // Cannot tell: better to run than to refuse to start.
             post(Event::OpenUrls(links));
             return true;
         };
+        // Held until this one listens: two launches at once each found none listening,
+        // and the second removed the first's socket, so both ran.
+        let _turn = take_turn(&socket);
         if hand_over(&socket, &links) {
             return false;
         }
@@ -108,6 +112,21 @@ mod platform {
         let mut message = links.join("\n");
         message.push('\n');
         stream.write_all(message.as_bytes()).is_ok()
+    }
+
+    /// Waits for the other launches to have claimed or handed over, then holds the lock
+    /// beside `socket` until dropped. `None` when it can't be taken: the launch goes on.
+    fn take_turn(socket: &std::path::Path) -> Option<std::fs::File> {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::OpenOptionsExt;
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .mode(0o600)
+            .open(socket.with_extension("lock"))
+            .ok()?;
+        // SAFETY: a file descriptor this function owns, open until `file` is dropped.
+        (unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } == 0).then_some(file)
     }
 
     fn listen(listener: UnixListener) {

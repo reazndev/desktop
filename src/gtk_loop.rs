@@ -342,13 +342,16 @@ fn keep_contents(window: &gtk::Window) {
     else {
         return;
     };
-    with_xlib(|xlib, display| {
-        // SAFETY: GDK's display and a window of it, alive while GTK is. 0 is None: keep
-        // what is there.
-        unsafe {
-            (xlib.XSetWindowBackgroundPixmap)(display, xid, 0);
-            (xlib.XFlush)(display);
-        }
+    // Its X window goes with GPUI's, which may already be gone.
+    ignoring_x_errors(|| {
+        with_xlib(|xlib, display| {
+            // SAFETY: GDK's display and a window of it, alive while GTK is. 0 is None: keep
+            // what is there.
+            unsafe {
+                (xlib.XSetWindowBackgroundPixmap)(display, xid, 0);
+                (xlib.XFlush)(display);
+            }
+        })
     });
 }
 
