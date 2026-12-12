@@ -2981,7 +2981,10 @@ impl Nimbra {
         self.composer_gone(cx);
         composer.suggest = None;
         let unsaved = composer.saving || (composer.dirty() && composer.has_content(cx));
-        if self.connection.is_some() && unsaved {
+        // Saved through its own account's connection (`save_composer`), which may be up
+        // while the shown account's is not.
+        let can_save = self.client_for(composer.account.as_deref()).is_some();
+        if can_save && unsaved {
             let serial = composer.serial;
             self.parked.push((Parked::Closing, composer));
             self.save_composer(serial, false, cx);
@@ -3759,8 +3762,11 @@ impl Nimbra {
                         .collect::<anyhow::Result<Vec<_>>>()
                 })
                 .await;
-            this.update(cx, |this, cx| this.attachments_read(serial, read, cx))
-                .ok();
+            // On its own window's desk, whichever window has the keyboard now.
+            this.update(cx, |this, cx| {
+                this.on_serial(serial, cx, |this, cx| this.attachments_read(serial, read, cx))
+            })
+            .ok();
         })
         .detach();
     }
