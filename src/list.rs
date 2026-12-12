@@ -658,21 +658,27 @@ impl Nimbra {
 
     /// Fits the panes to `window`'s width each time it crosses one of `Narrow`'s steps. The
     /// sidebar sent away comes back once there is room, unless it was hidden or shown by
-    /// hand meanwhile; the choice kept for the next launch stays as it was.
+    /// hand meanwhile; the choice kept for the next launch stays as it was. In full view the
+    /// sidebar is already away, so what changes is whether it comes back when full view ends.
     pub(super) fn fit_panes(&mut self, window: &Window, cx: &mut Context<Self>) {
         let narrow = Narrow::at(from_screen(window.bounds().size.width));
         let was = std::mem::replace(&mut self.narrow, narrow);
         if narrow.no_sidebar != was.no_sidebar {
-            let away = narrow.no_sidebar && self.sidebar_open && !self.sidebar_for_keys;
-            let back = !narrow.no_sidebar
-                && self.sidebar_narrowed
-                && !self.sidebar_open
-                && self.focus_restore.is_none();
+            let open = self
+                .focus_restore
+                .map_or(self.sidebar_open, |(sidebar, _)| sidebar);
+            let away = narrow.no_sidebar && open && !self.sidebar_for_keys;
+            let back = !narrow.no_sidebar && self.sidebar_narrowed && !open;
             if away || back {
-                self.slide_sidebar(cx);
-                // The first frame (no frame kept yet): opening narrow, nothing slides.
-                if self.frame.is_none() {
-                    self.sidebar_toggled = None;
+                match &mut self.focus_restore {
+                    Some((sidebar, _)) => *sidebar = back,
+                    None => {
+                        self.slide_sidebar(cx);
+                        // The first frame (no frame kept yet): opening narrow, nothing slides.
+                        if self.frame.is_none() {
+                            self.sidebar_toggled = None;
+                        }
+                    }
                 }
             }
             if away && self.pane == Pane::Sidebar {
@@ -681,6 +687,11 @@ impl Nimbra {
             self.sidebar_narrowed = away;
         }
         if narrow.no_split != was.no_split && !self.look.no_split {
+            // Full view ends with it, at once as the list shows: the sidebar is as it would
+            // have come back.
+            if let Some((sidebar, _)) = self.focus_restore {
+                self.sidebar_open = sidebar;
+            }
             self.reset_list();
         }
     }
