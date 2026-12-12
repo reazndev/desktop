@@ -387,6 +387,52 @@ mod platform {
                     crate::gtk_loop::give_keyboard(webkit);
                     gtk::glib::Propagation::Proceed
                 });
+                if super::diag::on() {
+                    use super::diag::log;
+                    log("editor made");
+                    webkit.connect_draw(|_, _| {
+                        log("gtk draws the editor");
+                        gtk::glib::Propagation::Proceed
+                    });
+                    webkit.connect_map(|_| log("editor mapped"));
+                    webkit.connect_unmap(|_| log("editor unmapped"));
+                    webkit.connect_focus_in_event(|_, _| {
+                        log("editor focus in");
+                        gtk::glib::Propagation::Proceed
+                    });
+                    webkit.connect_focus_out_event(|_, _| {
+                        log("editor focus out");
+                        gtk::glib::Propagation::Proceed
+                    });
+                    webkit.connect_size_allocate(|_, a| {
+                        log(format!("editor allocated {}x{}", a.width(), a.height()))
+                    });
+                    webkit.connect_web_process_terminated(|_, reason| {
+                        log(format!("web process ended: {reason:?}"))
+                    });
+                    if let Some(top) = webkit.toplevel() {
+                        top.connect_window_state_event(|_, e| {
+                            log(format!("gtk window state {:?}", e.new_window_state()));
+                            gtk::glib::Propagation::Proceed
+                        });
+                        top.connect_configure_event(|_, e| {
+                            log(format!("gtk window configured {:?}", e.size()));
+                            false
+                        });
+                    }
+                }
+                if let Some(ms) = super::diag::redraw_ms() {
+                    let weak = webkit.downgrade();
+                    gtk::glib::timeout_add_local(std::time::Duration::from_millis(ms), move || {
+                        match weak.upgrade() {
+                            Some(webkit) => {
+                                webkit.queue_draw();
+                                gtk::glib::ControlFlow::Continue
+                            }
+                            None => gtk::glib::ControlFlow::Break,
+                        }
+                    });
+                }
             }
             Some(Self {
                 view: std::mem::ManuallyDrop::new(view),
@@ -510,6 +556,7 @@ mod platform {
                 if self.placed.replace(Some(at)) == Some(at) {
                     return;
                 }
+                super::diag::log(format!("editor placed at {at:?}"));
                 let _ = self.view.set_bounds(Rect {
                     position: wry::dpi::PhysicalPosition::new(at.0, at.1).into(),
                     size: wry::dpi::PhysicalSize::new(size.0 as u32, size.1 as u32).into(),
@@ -528,6 +575,8 @@ mod platform {
                 return;
             }
             let _wake = Waker;
+            #[cfg(target_os = "linux")]
+            super::diag::log(format!("editor set visible {visible}"));
             let _ = self.view.set_visible(visible);
             #[cfg(target_os = "linux")]
             if visible {
@@ -542,10 +591,22 @@ mod platform {
         /// to the body's look makes WebKit draw the whole page.
         #[cfg(target_os = "linux")]
         fn repaint(&self) {
+            super::diag::log("editor repaint script");
             let _ = self.view.evaluate_script(
                 "(()=>{const b=document.body;if(!b)return;b.style.opacity='0.999';\
                  requestAnimationFrame(()=>requestAnimationFrame(()=>{b.style.opacity='';}));})()",
             );
+        }
+
+        /// The app drew a frame with the editor shown (diagnostics, `diag`).
+        #[cfg(target_os = "linux")]
+        pub fn after_frame(&self) {
+            super::diag::log("app frame");
+            if super::diag::redraw_frames() {
+                let _wake = Waker;
+                use gtk::prelude::*;
+                wry::WebViewExtUnix::webview(&*self.view).queue_draw();
+            }
         }
 
         /// GTK lays the page out at the size it is given (`gtk_loop::fit`).
@@ -574,6 +635,48 @@ mod platform {
             #[cfg(not(target_os = "macos"))]
             let _ = opaque;
         }
+    }
+}
+
+/// Diagnostics for the editor turning black on Linux (a temporary branch, not for merging).
+/// `NIMBRA_EDITOR_DIAG=1` logs to stderr what happens to the editor, with milliseconds since
+/// start; `NIMBRA_EDITOR_REDRAW_FRAMES=1` has GTK draw it again after every app frame, and
+/// `NIMBRA_EDITOR_REDRAW_MS=<n>` every n milliseconds.
+#[cfg(target_os = "linux")]
+pub mod diag {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+
+    fn start() -> Instant {
+        static START: OnceLock<Instant> = OnceLock::new();
+        *START.get_or_init(Instant::now)
+    }
+
+    pub fn on() -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        *ON.get_or_init(|| {
+            start();
+            std::env::var_os("NIMBRA_EDITOR_DIAG").is_some()
+        })
+    }
+
+    pub fn log(what: impl std::fmt::Display) {
+        if on() {
+            eprintln!("[editor-diag {:>9}ms] {what}", start().elapsed().as_millis());
+        }
+    }
+
+    pub fn redraw_frames() -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("NIMBRA_EDITOR_REDRAW_FRAMES").is_some())
+    }
+
+    pub fn redraw_ms() -> Option<u64> {
+        std::env::var("NIMBRA_EDITOR_REDRAW_MS")
+            .ok()?
+            .parse()
+            .ok()
+            .filter(|&ms| ms > 0)
     }
 }
 

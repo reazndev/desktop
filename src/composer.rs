@@ -1039,6 +1039,8 @@ impl Nimbra {
         }
         editor.set_opaque(self.editor_painted);
         editor.set_visible(true);
+        #[cfg(target_os = "linux")]
+        editor.after_frame();
     }
 
     fn editor_event(&mut self, event: crate::editor::EditorEvent, cx: &mut Context<Self>) {
