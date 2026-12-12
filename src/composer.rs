@@ -1072,6 +1072,7 @@ impl Nimbra {
                     }
                 }
             }
+            EditorEvent::Drawn => cx.notify(),
             EditorEvent::Pointer(on) => {
                 if let Some(composer) = &mut self.compose
                     && composer.pointing != on

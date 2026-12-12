@@ -5745,6 +5745,7 @@ impl SettingsWindow {
                 self.sig_parked = true;
                 crate::ui::set_keyboard_focus(true);
             }
+            EditorEvent::Drawn => cx.notify(),
             EditorEvent::Up => self.sig_tab = Some(true),
             EditorEvent::Down => self.sig_tab = Some(false),
             EditorEvent::Format { session, state } if session == self.sig_session => {

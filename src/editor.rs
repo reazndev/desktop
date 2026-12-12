@@ -74,6 +74,9 @@ pub enum EditorEvent {
     /// The pointer went onto one of the page's buttons (`true`) or off it: the app shows the
     /// pointing hand there, since on the Mac its window sets the cursor over the view too.
     Pointer(bool),
+    /// GTK drew the page (Linux, diagnostics): the app draws a frame after it, as XWayland
+    /// seems to show the view's drawing only with the app window's next frame.
+    Drawn,
 }
 
 /// The largest message the page may send back (HTML of what the user wrote).
@@ -300,6 +303,8 @@ mod platform {
             getrandom::getrandom(&mut nonce).ok()?;
             let nonce: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
             let drops = events.clone();
+            #[cfg(target_os = "linux")]
+            let drawn = events.clone();
             // WebView2 starts the page as a data: URL, not about:blank: that first one only.
             #[cfg(target_os = "windows")]
             let first = std::sync::atomic::AtomicBool::new(true);
@@ -420,6 +425,21 @@ mod platform {
                             false
                         });
                     }
+                }
+                if super::diag::app_frame_on_draw() {
+                    // Once GTK has finished drawing: one frame of the app per batch of draws.
+                    let pending = std::rc::Rc::new(std::cell::Cell::new(false));
+                    webkit.connect_draw(move |_, _| {
+                        if !pending.replace(true) {
+                            let (pending, drawn) = (pending.clone(), drawn.clone());
+                            gtk::glib::idle_add_local_once(move || {
+                                pending.set(false);
+                                super::diag::log("editor drawn: app frame asked");
+                                let _ = drawn.unbounded_send(EditorEvent::Drawn);
+                            });
+                        }
+                        gtk::glib::Propagation::Proceed
+                    });
                 }
                 if let Some(ms) = super::diag::redraw_ms() {
                     let weak = webkit.downgrade();
@@ -640,8 +660,9 @@ mod platform {
 
 /// Diagnostics for the editor turning black on Linux (a temporary branch, not for merging).
 /// `NIMBRA_EDITOR_DIAG=1` logs to stderr what happens to the editor, with milliseconds since
-/// start; `NIMBRA_EDITOR_REDRAW_FRAMES=1` has GTK draw it again after every app frame, and
-/// `NIMBRA_EDITOR_REDRAW_MS=<n>` every n milliseconds.
+/// start; `NIMBRA_EDITOR_REDRAW_FRAMES=1` has GTK draw it again after every app frame,
+/// `NIMBRA_EDITOR_REDRAW_MS=<n>` every n milliseconds, and `NIMBRA_EDITOR_APP_FRAME=1` has
+/// the app draw a frame after each time GTK draws it.
 #[cfg(target_os = "linux")]
 pub mod diag {
     use std::sync::OnceLock;
@@ -669,6 +690,11 @@ pub mod diag {
     pub fn redraw_frames() -> bool {
         static ON: OnceLock<bool> = OnceLock::new();
         *ON.get_or_init(|| std::env::var_os("NIMBRA_EDITOR_REDRAW_FRAMES").is_some())
+    }
+
+    pub fn app_frame_on_draw() -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("NIMBRA_EDITOR_APP_FRAME").is_some())
     }
 
     pub fn redraw_ms() -> Option<u64> {
